@@ -5,7 +5,6 @@ services:
     plan: starter
     region: singapore
     healthCheckPath: /live
-    autoDeploy: true
     disk:
       name: relay-state
       mountPath: /app/.state
@@ -21,15 +20,5 @@ services:
         sync: false
       - key: RELAY_SECRET
         sync: false
-      - key: PROXY_URL
-        sync: false
-      - key: CAPTCHA_PROVIDER
-        value: capsolver
-      - key: CAPTCHA_KEY
-        sync: false
       - key: HEALTH_TOKEN
         generateValue: true
-      - key: POLL_INTERVAL_MS
-        value: "12000"
-      - key: LOG_LEVEL
-        value: info
