@@ -2,7 +2,5 @@ name = "paktrain-relay"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
-[vars]
-RELAY_SECRET = "change-me"
 
 # then: npx wrangler secret put RELAY_SECRET

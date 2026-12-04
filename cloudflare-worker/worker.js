@@ -15,6 +15,15 @@ const HEADERS = {
   referer: UPSTREAM + '/',
 };
 
+const SSE_HEADERS = {
+  ...HEADERS,
+  accept: 'text/event-stream, */*',
+  'accept-encoding': 'identity',
+  'sec-fetch-dest': 'empty',
+  'sec-fetch-mode': 'cors',
+  referer: UPSTREAM + '/trains',
+};
+
 function extractRides(html) {
   const candidates = [html];
   if (html.includes('\\"initialRides\\":[')) candidates.push(html.replace(/\\"/g, '"'));
@@ -55,6 +64,41 @@ function extractRides(html) {
   return null;
 }
 
+async function viaStream() {
+  const res = await fetch(UPSTREAM + '/api/stream', { headers: SSE_HEADERS });
+  if (!res.ok) return { ok: false, status: res.status };
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  const started = Date.now();
+
+  while (Date.now() - started < 12000) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const m = buf.match(/event: rides:snapshot\r?\ndata: (.+?)\r?\n/);
+    if (m) {
+      try { await reader.cancel(); } catch (e) {}
+      try {
+        const data = JSON.parse(m[1].trim());
+        if (Array.isArray(data) && data.length) return { ok: true, data };
+      } catch (e) {}
+      return { ok: false, reason: 'bad_json' };
+    }
+  }
+  try { await reader.cancel(); } catch (e) {}
+  return { ok: false, reason: 'no_event' };
+}
+
+async function viaHtml() {
+  const res = await fetch(UPSTREAM + '/trains', { headers: HEADERS });
+  if (!res.ok) return { ok: false, status: res.status };
+  const rides = extractRides(await res.text());
+  if (!rides) return { ok: false, reason: 'no_data' };
+  return { ok: true, data: rides };
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -65,48 +109,17 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === '/health') return json({ ok: true, colo: request.cf?.colo });
+
     if (env.RELAY_SECRET && request.headers.get('x-relay-key') !== env.RELAY_SECRET) {
       return json({ error: 'unauthorized' }, 401);
     }
 
-    if (url.pathname === '/health') return json({ ok: true, colo: request.cf?.colo });
-
-    if (url.pathname === '/snapshot') {
-      const res = await fetch(UPSTREAM + '/trains', { headers: HEADERS, cf: { cacheTtl: 3, cacheEverything: true } });
-      if (!res.ok) return json({ error: 'upstream_' + res.status, cfMitigated: res.headers.get('cf-mitigated') }, 502);
-
-      const rides = extractRides(await res.text());
-      if (!rides) return json({ error: 'no_data', challenge: true }, 502);
-      return json({ via: 'worker', count: rides.length, data: rides });
-    }
-
-    if (url.pathname === '/stream') {
-      const res = await fetch(UPSTREAM + '/api/stream', {
-        headers: { ...HEADERS, accept: 'text/event-stream, */*', 'accept-encoding': 'identity' },
-      });
-      if (!res.ok) return json({ error: 'upstream_' + res.status }, 502);
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      const started = Date.now();
-
-      while (Date.now() - started < 12000) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const m = buf.match(/event: rides:snapshot\r?\ndata: (.+?)\r?\n/);
-        if (m) {
-          try { await reader.cancel(); } catch (e) {}
-          try {
-            return json({ via: 'worker', data: JSON.parse(m[1].trim()) });
-          } catch (e) {
-            return json({ error: 'bad_json' }, 502);
-          }
-        }
-      }
-      try { await reader.cancel(); } catch (e) {}
-      return json({ error: 'no_event' }, 504);
+    if (url.pathname === '/snapshot' || url.pathname === '/stream') {
+      let r = await viaStream();
+      if (!r.ok) r = await viaHtml();
+      if (!r.ok) return json({ error: r.reason || 'upstream_' + r.status, challenge: true }, 502);
+      return json({ via: 'worker', count: r.data.length, data: r.data });
     }
 
     return json({ routes: ['/health', '/snapshot', '/stream'] });
