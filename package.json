@@ -1,0 +1,16 @@
+{
+  "name": "transit-telemetry-streamer",
+  "version": "4.0.0",
+  "description": "Anti-403 hardened transit telemetry relay with challenge self-resolution",
+  "main": "sync.js",
+  "engines": { "node": ">=20.11.0" },
+  "scripts": {
+    "start": "node sync.js",
+    "once": "node sync.js --once",
+    "check": "node --check sync.js && node -e \"for (const f of require('fs').readdirSync('lib')) require('child_process').execFileSync(process.execPath,['--check','lib/'+f])\""
+  },
+  "dependencies": {
+    "playwright": "^1.48.0",
+    "undici": "^6.19.8"
+  }
+}

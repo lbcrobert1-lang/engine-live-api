@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: transit-relay
+    runtime: docker
+    plan: starter
+    region: singapore
+    healthCheckPath: /live
+    autoDeploy: true
+    disk:
+      name: relay-state
+      mountPath: /app/.state
+      sizeGB: 1
+    envVars:
+      - key: STATE_DIR
+        value: /app/.state
+      - key: TARGET_HOST
+        sync: false
+      - key: SYNC_TOKEN
+        sync: false
+      - key: RELAY_URL
+        sync: false
+      - key: RELAY_SECRET
+        sync: false
+      - key: PROXY_URL
+        sync: false
+      - key: CAPTCHA_PROVIDER
+        value: capsolver
+      - key: CAPTCHA_KEY
+        sync: false
+      - key: HEALTH_TOKEN
+        generateValue: true
+      - key: POLL_INTERVAL_MS
+        value: "12000"
+      - key: LOG_LEVEL
+        value: info
