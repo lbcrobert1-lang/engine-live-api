@@ -16,6 +16,7 @@ const startedAt = Date.now();
 let mode = 'http';
 let httpFails = 0;
 let browserSuccesses = 0;
+let browserFails = 0;
 let browserSessionStart = 0;
 let lastHarvest = 0;
 let lastDelays = 0;
@@ -195,36 +196,52 @@ async function loop() {
         if (config.runOnce) return shutdown(0);
         await maybeDelays();
       } else {
-        await browserCycle();
-        if (config.runOnce) return shutdown(0);
-        if (browserSuccesses >= config.browserSuccessThreshold || Date.now() - browserSessionStart > config.browserMaxSessionMs) {
-          log.info('mode.http_resume', { browserSuccesses });
-          mode = 'http';
-          httpFails = 0;
-          browserSuccesses = 0;
-          browserSessionStart = 0;
-          await browser.close();
-        }
-      }
-    } catch (e) {
-      if (mode === 'http') {
-        if (config.runOnce) return shutdown(1);
-        if (httpFails >= config.httpFailureThreshold) {
-          log.warn('mode.browser_escalate', { httpFails });
-          mode = 'browser';
-          browserSuccesses = 0;
-          browserSessionStart = 0;
-        } else {
-          const wait = Math.min(60000, 2000 * 2 ** Math.min(httpFails, 5)) + Math.floor(Math.random() * 800);
-          log.warn('cycle.backoff', { error: e.message, wait });
-          await sleep(wait);
-          continue;
-        }
-      } else {
-        await sleep(4000);
-        continue;
-      }
-    }
+           } else {
+     await browserCycle();
+     browserFails = 0;
+     if (config.runOnce) return shutdown(0);
+     if (browserSuccesses >= config.browserSuccessThreshold || Date.now() - browserSessionStart > config.browserMaxSessionMs) {
+       log.info('mode.http_resume', { browserSuccesses });
+       mode = 'http';
+       httpFails = 0;
+       browserSuccesses = 0;
+       browserFails = 0;
+       browserSessionStart = 0;
+       await browser.close();
+     }
+   }
+ } catch (e) {
+   if (mode === 'http') {
+     if (config.runOnce) return shutdown(1);
+     if (httpFails >= config.httpFailureThreshold) {
+       log.warn('mode.browser_escalate', { httpFails });
+       mode = 'browser';
+       browserSuccesses = 0;
+       browserFails = 0;
+       browserSessionStart = 0;
+     } else {
+       const wait = Math.min(60000, 2000 * 2 ** Math.min(httpFails, 5)) + Math.floor(Math.random() * 800);
+       log.warn('cycle.backoff', { error: e.message, wait });
+       await sleep(wait);
+       continue;
+     }
+   } else {
+     browserFails += 1;
+     if (browserFails >= 3 || (browserSessionStart && Date.now() - browserSessionStart > config.browserMaxSessionMs)) {
+       log.warn('mode.http_fallback', { browserFails, error: e.message });
+       mode = 'http';
+       httpFails = 0;
+       browserSuccesses = 0;
+       browserFails = 0;
+       browserSessionStart = 0;
+       await browser.close().catch(() => {});
+       await sleep(10000);
+       continue;
+     }
+     await sleep(4000);
+     continue;
+   }
+ }
 
     await sleep(config.pollIntervalMs + (config.jitterMs ? Math.floor(Math.random() * config.jitterMs) : 0));
   }
