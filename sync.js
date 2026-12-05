@@ -196,7 +196,6 @@ async function loop() {
         if (config.runOnce) return shutdown(0);
         await maybeDelays();
       } else {
-           } else {
      await browserCycle();
      browserFails = 0;
      if (config.runOnce) return shutdown(0);
