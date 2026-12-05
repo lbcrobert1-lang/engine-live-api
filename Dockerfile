@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright:v1.48.0-noble
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
 
 ENV NODE_ENV=production
 ENV PORT=7860
